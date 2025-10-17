@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Mi ChatGPT (local key) 💚</title>
+  <style>
+    :root{
+      --bg:#0b0f14; --panel:#0f1419; --accent:#00d08a; --muted:#8b98a6; --bot:#6ad0ff;
+    }
+    *{box-sizing:border-box}
+    body{
+      margin:0; font-family:Inter, system-ui, Arial; background:var(--bg); color:#e6eef6;
+      display:flex; flex-direction:column; height:100vh;
+    }
+    header{padding:14px 16px; background:linear-gradient(90deg, rgba(255,255,255,0.02), transparent); display:flex; align-items:center; gap:12px}
+    header h1{font-size:16px; margin:0; color:var(--accent)}
+    .controls{margin-left:auto; display:flex; gap:8px; align-items:center}
+    .btn{background:transparent; border:1px solid rgba(255,255,255,0.06); color:var(--muted); padding:6px 10px; border-radius:8px; cursor:pointer}
+    .btn.primary{background:var(--accent); color:#042018; border:none}
+    main{display:flex; flex-direction:column; padding:16px; gap:12px; flex:1}
+    #chat{flex:1; background:linear-gradient(180deg, rgba(255,255,255,0.01), transparent); border-radius:10px; padding:12px; overflow-y:auto; border:1px solid rgba(255,255,255,0.03)}
+    .bubble{max-width:78%; padding:10px 12px; border-radius:12px; margin:8px 0; line-height:1.3}
+    .user{background:#052915; color:var(--accent); margin-left:auto; border-bottom-right-radius:4px}
+    .bot{background:#05243a; color:var(--bot); margin-right:auto; border-bottom-left-radius:4px}
+    footer{display:flex; gap:8px; padding:12px; background:transparent}
+    input[type="text"]{flex:1; padding:10px 12px; border-radius:8px; border:1px solid rgba(255,255,255,0.04); background:#0b1115; color:#e6eef6; outline:none}
+    .small{font-size:12px; color:var(--muted)}
+    .settings{display:flex; gap:8px; align-items:center}
+    label{font-size:12px; color:var(--muted)}
+    .note{font-size:13px; color:var(--muted); text-align:center}
+    .row{display:flex; gap:8px; align-items:center}
+    .danger{color:#ff8a8a}
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Mi ChatGPT (local key)</h1>
+    <div class="controls">
+      <button class="btn" id="changeKeyBtn" title="Cambiar / pegar API Key">🔑 Key</button>
+      <button class="btn" id="setProxyBtn" title="Configurar proxy (opcional)">🌐 Proxy</button>
+      <button class="btn primary" id="clearKeyBtn" title="Borrar key del navegador">🧹 Borrar key</button>
+    </div>
+  </header>
+
+  <main>
+    <div id="chat" aria-live="polite"></div>
+
+    <div class="note">Tu API Key <strong>no se sube a GitHub</strong>. Se guarda solo en tu navegador (localStorage). Si vas a publicar el repositorio, no pongas la clave en el código.</div>
+
+    <div class="row settings">
+      <label class="small">Modelo:</label>
+      <select id="modelSelect" class="btn">
+        <option value="gpt-3.5-turbo">gpt-3.5-turbo (recomendado)</option>
+        <option value="gpt-4o-mini">gpt-4o-mini</option>
+      </select>
+
+      <label class="small">Max tokens:</label>
+      <input id="maxTokens" type="number" value="800" min="100" style="width:90px;padding:6px;border-radius:6px;background:#0b0f14;color:#e6eef6;border:1px solid rgba(255,255,255,0.03)">
+    </div>
+  </main>
+
+  <footer>
+    <input id="userInput" type="text" placeholder="Escribe un mensaje y presiona Enter..." autocomplete="off">
+    <button class="btn primary" id="sendBtn">Enviar</button>
+  </footer>
+
+  <script>
+    // ---------- UTIL ----------
+    const chatEl = document.getElementById('chat');
+    const userInput = document.getElementById('userInput');
+    const sendBtn = document.getElementById('sendBtn');
+    const changeKeyBtn = document.getElementById('changeKeyBtn');
+    const clearKeyBtn = document.getElementById('clearKeyBtn');
+    const setProxyBtn = document.getElementById('setProxyBtn');
+    const modelSelect = document.getElementById('modelSelect');
+    const maxTokensEl = document.getElementById('maxTokens');
+
+    function appendBubble(text, who='bot') {
+      const d = document.createElement('div');
+      d.className = 'bubble ' + (who === 'user' ? 'user' : 'bot');
+      d.innerHTML = text.replace(/\n/g, "<br>");
+      chatEl.appendChild(d);
+      chatEl.scrollTop = chatEl.scrollHeight;
+    }
+
+    function showError(text){
+      const d = document.createElement('div');
+      d.className = 'small danger';
+      d.textContent = text;
+      chatEl.appendChild(d);
+      chatEl.scrollTop = chatEl.scrollHeight;
+    }
+
+    // ---------- KEY & PROXY MANAGEMENT ----------
+    function getApiKey(){
+      return localStorage.getItem('OPENAI_KEY') || '';
+    }
+    function setApiKey(k){ localStorage.setItem('OPENAI_KEY', k); }
+    function clearApiKey(){ localStorage.removeItem('OPENAI_KEY'); }
+
+    function getProxy(){ return localStorage.getItem('OPENAI_PROXY') || ''; }
+    function setProxy(url){ if(url) localStorage.setItem('OPENAI_PROXY', url); else localStorage.removeItem('OPENAI_PROXY'); }
+
+    // Prompt for key if not present
+    if(!getApiKey()){
+      setTimeout(()=>{
+        const key = prompt("Pega aquí tu OpenAI API Key (se guardará solo en este navegador):");
+        if(key && key.trim()) setApiKey(key.trim());
+        else alert("Sin clave no podrás usar la API. Puedes pegarla luego con el botón '🔑 Key'.");
+      }, 150);
+    }
+
+    changeKeyBtn.addEventListener('click', () => {
+      const current = getApiKey() || '';
+      const val = prompt("Pega tu OpenAI API Key (se guarda solo en tu navegador):", current);
+      if(val && val.trim()) {
+        setApiKey(val.trim());
+        alert("API Key guardada en tu navegador ✅");
+      }
+    });
+
+    clearKeyBtn.addEventListener('click', () => {
+      if(confirm("¿Borrar la API Key guardada en este navegador?")) {
+        clearApiKey();
+        alert("Key borrada. Recarga la página y pega una nueva si quieres usar el chat.");
+      }
+    });
+
+    setProxyBtn.addEventListener('click', () => {
+      const current = getProxy();
+      const val = prompt("Si tienes un proxy CORS (opcional), pega su URL aquí. Ejemplo: https://tu-proxy.com/", current || '');
+      if(val === null) return;
+      if(val.trim()){
+        setProxy(val.trim());
+        alert("Proxy guardado.");
+      } else {
+        setProxy('');
+        alert("Proxy eliminado.");
+      }
+    });
+
+    // ---------- SEND MESSAGE ----------
+    async function enviar(text){
+      const apiKey = getApiKey();
+      if(!apiKey){
+        alert("No hay API Key. Pulsa 🔑 para pegar tu clave.");
+        return;
+      }
+
+      appendBubble(`<b>Tú:</b> ${escapeHTML(text)}`, 'user');
+      appendBubble(`<i>Enviando…</i>`, 'bot');
+
+      const proxy = getProxy();
+      const urlBase = proxy ? (proxy.endsWith('/') ? proxy.slice(0,-1) : proxy) + '/https://api.openai.com/v1/chat/completions' 
+                            : 'https://api.openai.com/v1/chat/completions';
+
+      const payload = {
+        model: modelSelect.value,
+        messages: [{role: "user", content: text}],
+        max_tokens: parseInt(maxTokensEl.value) || 800
+      };
+
+      try {
+        const res = await fetch(urlBase, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': 'Bearer ' + apiKey
+          },
+          body: JSON.stringify(payload)
+        });
+
+        // remove the "Enviando…" bubble
+        const last = chatEl.querySelectorAll('.bubble.bot');
+        if(last && last.length) last[last.length-1].remove();
+
+        if(!res.ok){
+          const txt = await res.text();
+          showError(`Error HTTP ${res.status}: ${txt.slice(0,200)}`);
+          showProxyHintIfCors(res.status);
+          return;
+        }
+
+        const data = await res.json();
+        const reply = data.choices?.[0]?.message?.content || JSON.stringify(data).slice(0,800);
+        appendBubble(`<b>GPT:</b> ${escapeHTML(reply)}`, 'bot');
+
+      } catch (err){
+        // remove the "Enviando…" bubble
+        const last = chatEl.querySelectorAll('.bubble.bot');
+        if(last && last.length) last[last.length-1].remove();
+
+        showError('No se pudo conectar: ' + err.message);
+        showProxyHintIfCors();
+      }
+    }
+
+    function showProxyHintIfCors(status){
+      const proxy = getProxy();
+      if(!proxy){
+        appendBubble(`<div class="small">Si ves errores de CORS o conexión en GitHub Pages, prueba usar un proxy CORS. Ejemplo: usar un "CORS proxy" privado o servicios como Vercel/Render para crear un pequeño proxy. También puedes dejar la página local y abrirla desde tu PC con servidor (Netlify/ Vercel / GitHub Pages con proxy backend).</div>`, 'bot');
+      } else {
+        appendBubble(`<div class="small">Estás usando proxy: ${escapeHTML(proxy)}. Si falla, revisa que el proxy permita reenviar peticiones a api.openai.com.</div>`, 'bot');
+      }
+    }
+
+    // ---------- UI wiring ----------
+    sendBtn.addEventListener('click', () => {
+      const text = userInput.value.trim();
+      if(!text) return;
+      userInput.value = '';
+      enviar(text);
+    });
+
+    userInput.addEventListener('keydown', (e) => {
+      if(e.key === 'Enter') {
+        e.preventDefault();
+        sendBtn.click();
+      }
+    });
+
+    // escape to avoid HTML injection
+    function escapeHTML(str){
+      return str.replace(/[&<>"']/g, (m)=>{
+        return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m];
+      });
+    }
+
+    // helpful hint on load
+    (function onLoadHint(){
+      const h = document.createElement('div');
+      h.className = 'small';
+      h.style.textAlign='center';
+      h.style.marginTop='6px';
+      h.innerHTML = 'Consejo: si en GitHub Pages hay problemas CORS, puedes desplegar solo este HTML en GitHub Pages y usar <strong>un pequeño proxy server</strong> en Vercel o Replit que reenvíe las peticiones usando tu clave. Si necesitas, te paso el código del proxy.';
+      chatEl.appendChild(h);
+    })();
+  </script>
+</body>
+</html>
